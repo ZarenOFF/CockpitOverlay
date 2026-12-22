@@ -1364,7 +1364,10 @@ public sealed class TokenUsageScanner
     public static string ResolveProviderName(long providerId, string? slug, string? displayName)
     {
         var probe = $"{slug} {displayName}".ToLowerInvariant();
-        if (probe.Contains("claude") || probe.Contains("anthropic"))
+        if (probe.Contains("claude")
+            || probe.Contains("anthropic")
+            || probe.Contains("fable")
+            || probe.Contains("mythos"))
             return "Anthropic Claude";
         if (probe.Contains("gpt")
             || probe.Contains("openai")
@@ -1372,7 +1375,13 @@ public sealed class TokenUsageScanner
             || probe.Contains("o1")
             || probe.Contains("o3"))
             return "OpenAI";
-        if (providerId == 24 || probe.Contains("gemini"))
+        if (providerId == 24
+            || probe.Contains("gemini")
+            || probe.Contains("helium")
+            || probe.Contains("neon")
+            || probe.Contains("hydrogen")
+            || probe.Contains("carbon")
+            || probe.Contains("argon"))
             return "Google Gemini";
         return "Other";
     }

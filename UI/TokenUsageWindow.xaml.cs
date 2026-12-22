@@ -6635,6 +6635,8 @@ public partial class TokenUsageWindow : Window
             || combined.Contains("sonnet", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("opus", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("haiku", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("fable", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("mythos", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("anthropic", StringComparison.OrdinalIgnoreCase))
         {
             return (ClaudeSparkGeom, null, ClaudeBrandBrush, 2.0);
@@ -6653,6 +6655,7 @@ public partial class TokenUsageWindow : Window
         if (combined.Contains("gemini", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("argon", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("neon", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("helium", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("hydrogen", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("carbon", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("google", StringComparison.OrdinalIgnoreCase))

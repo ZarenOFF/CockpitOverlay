@@ -13,7 +13,7 @@ public static class TokenPricing
     public const long TsDec1_2026Ms = 1_796_083_200_000L;
     /// <summary>2027-01-01T00:00:00Z in UTC milliseconds (Gemini 3.8 Flash introductory rate ends).</summary>
     public const long TsJan1_2027Ms = 1_798_761_600_000L;
-    /// <summary>2027-01-12T00:00:00Z in UTC milliseconds (Gemini 4 Neon/Hydrogen cache-write billing begins).</summary>
+    /// <summary>2027-01-12T00:00:00Z in UTC milliseconds (Gemini 4 Carbon/Neon/Hydrogen &amp; Helium cache-write billing begins).</summary>
     public const long TsJan12_2027Ms = 1_799_712_000_000L;
 
     public readonly record struct ModelRate(
@@ -22,17 +22,22 @@ public static class TokenPricing
         double CacheReadPerMillion,
         double CacheWritePerMillion);
 
-    // Claude reference API rates
+    // Claude reference API rates (5-min TTL cache write = 1.25x base input)
+    private static readonly ModelRate ClaudeFable52Rate = new(8.00, 40.00, 0.20, 10.00);
+    private static readonly ModelRate ClaudeFable51Rate = new(10.00, 50.00, 0.25, 12.50);
+    private static readonly ModelRate ClaudeFable50Rate = new(10.00, 50.00, 1.00, 12.50);
     private static readonly ModelRate ClaudeOpus55Rate = new(4.00, 20.00, 0.20, 5.00);
     private static readonly ModelRate ClaudeOpus45Rate = new(5.00, 25.00, 0.50, 6.25);
     private static readonly ModelRate ClaudeOpus4Rate = new(15.00, 75.00, 1.50, 18.75);
     private static readonly ModelRate ClaudeSonnet55Rate = new(2.00, 10.00, 0.10, 2.50);
+    private static readonly ModelRate ClaudeSonnet50Rate = new(2.00, 10.00, 0.20, 2.50);
     private static readonly ModelRate ClaudeSonnetRate = new(3.00, 15.00, 0.30, 3.75);
-    private static readonly ModelRate ClaudeHaikuRate = new(1.00, 5.00, 0.10, 1.25);
+    private static readonly ModelRate ClaudeHaiku55Rate = new(0.10, 0.50, 0.01, 0.125);
+    private static readonly ModelRate ClaudeHaiku45Rate = new(1.00, 5.00, 0.10, 1.25);
+    private static readonly ModelRate ClaudeHaiku35Rate = new(0.80, 4.00, 0.08, 1.00);
 
     // Gemini reference API rates (including time-aware transitions)
     private static readonly ModelRate GeminiArgonIntroRate = new(2.00, 10.00, 0.10, 0.0);
-    private static readonly ModelRate GeminiArgonStandardRate = new(4.00, 20.00, 0.20, 0.0);
     private static readonly ModelRate Gemini31ProRate = new(2.00, 12.00, 0.20, 2.00);
     private static readonly ModelRate GeminiProRate = new(1.25, 10.00, 0.125, 1.25);
     private static readonly ModelRate Gemini25FlashLiteRate = new(0.10, 0.40, 0.01, 0.10);
@@ -109,6 +114,59 @@ public static class TokenPricing
     private static bool HasAnyToken(string normalizedModel, string normalizedProvider, string paddedToken) =>
         HasToken(normalizedModel, paddedToken) || HasToken(normalizedProvider, paddedToken);
 
+    private static bool TryParseShortNumber(ReadOnlySpan<char> token, out int value)
+    {
+        value = 0;
+        if (token.Length is < 1 or > 2)
+            return false;
+
+        int acc = 0;
+        foreach (char ch in token)
+        {
+            if (ch is < '0' or > '9')
+                return false;
+            acc = acc * 10 + (ch - '0');
+        }
+        value = acc;
+        return true;
+    }
+
+    private static bool TryExtractModelVersion(string normalized, out int major, out int minor)
+    {
+        major = 0;
+        minor = 0;
+        var span = normalized.AsSpan();
+        int i = 0;
+        while (i < span.Length)
+        {
+            while (i < span.Length && span[i] == ' ')
+                i++;
+            if (i >= span.Length)
+                break;
+
+            int start = i;
+            while (i < span.Length && span[i] != ' ')
+                i++;
+
+            if (TryParseShortNumber(span[start..i], out major))
+            {
+                int j = i;
+                while (j < span.Length && span[j] == ' ')
+                    j++;
+                int nextStart = j;
+                while (j < span.Length && span[j] != ' ')
+                    j++;
+
+                if (j > nextStart && TryParseShortNumber(span[nextStart..j], out int parsedMinor))
+                    minor = parsedMinor;
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Resolves official API pricing rates (USD per 1M tokens), applying timestamp-based transitions when known.
     /// </summary>
@@ -130,39 +188,49 @@ public static class TokenPricing
         }
 
         if (HasAnyToken(modelNorm, providerNorm, " claude ")
-            || HasAnyToken(modelNorm, providerNorm, " anthropic "))
+            || HasAnyToken(modelNorm, providerNorm, " anthropic ")
+            || HasToken(modelNorm, " fable ")
+            || HasToken(modelNorm, " mythos "))
         {
+            bool hasVer = TryExtractModelVersion(modelNorm, out int major, out int minor);
+
+            if (HasToken(modelNorm, " fable ") || HasToken(modelNorm, " mythos "))
+            {
+                if (!hasVer || major > 5 || (major == 5 && minor >= 2))
+                    return ClaudeFable52Rate;
+                if (major == 5 && minor == 1)
+                    return ClaudeFable51Rate;
+                return ClaudeFable50Rate;
+            }
+
             if (HasToken(modelNorm, " opus "))
             {
-                if (HasToken(modelNorm, " 5 5 "))
+                if (!hasVer || major > 5 || (major == 5 && minor >= 5))
                     return ClaudeOpus55Rate;
-                if (HasToken(modelNorm, " 4 5 ") || HasToken(modelNorm, " 4 6 "))
+                if ((major == 5 && minor < 5) || (major == 4 && minor >= 5))
                     return ClaudeOpus45Rate;
-                if (HasToken(modelNorm, " 4 "))
-                    return ClaudeOpus4Rate;
-                return ClaudeOpus55Rate;
+                return ClaudeOpus4Rate;
             }
 
             if (HasToken(modelNorm, " sonnet "))
             {
-                return HasToken(modelNorm, " 5 5 ")
-                    ? ClaudeSonnet55Rate
-                    : ClaudeSonnetRate;
+                if (hasVer && (major > 5 || (major == 5 && minor >= 5)))
+                    return ClaudeSonnet55Rate;
+                if (hasVer && major == 5)
+                    return ClaudeSonnet50Rate;
+                return ClaudeSonnetRate;
             }
 
             if (HasToken(modelNorm, " haiku "))
-                return ClaudeHaikuRate;
+            {
+                if (hasVer && major >= 5)
+                    return ClaudeHaiku55Rate;
+                if (hasVer && major < 4)
+                    return ClaudeHaiku35Rate;
+                return ClaudeHaiku45Rate;
+            }
 
             return ClaudeSonnetRate;
-        }
-
-        if (HasToken(modelNorm, " argon ")
-            || HasToken(modelNorm, " carbon ")
-            || HasToken(modelNorm, " pro orchestrator "))
-        {
-            return effectiveTs is < TsDec1_2026Ms
-                ? GeminiArgonIntroRate
-                : GeminiArgonStandardRate;
         }
 
         if (HasToken(modelNorm, " neon "))
@@ -171,7 +239,19 @@ public static class TokenPricing
             return new ModelRate(3.00, 15.00, 0.15, cacheWrite);
         }
 
-        if (HasToken(modelNorm, " hydrogen ") || HasToken(modelNorm, " flash worker "))
+        if (HasToken(modelNorm, " argon ")
+            || HasToken(modelNorm, " carbon ")
+            || HasToken(modelNorm, " pro orchestrator "))
+        {
+            if (effectiveTs is < TsDec1_2026Ms)
+                return GeminiArgonIntroRate;
+            double cacheWrite = effectiveTs is >= TsJan12_2027Ms ? 5.00 : 0.0;
+            return new ModelRate(4.00, 20.00, 0.20, cacheWrite);
+        }
+
+        if (HasToken(modelNorm, " helium ")
+            || HasToken(modelNorm, " hydrogen ")
+            || HasToken(modelNorm, " flash worker "))
         {
             double cacheWrite = effectiveTs is >= TsJan12_2027Ms ? 1.875 : 0.0;
             return new ModelRate(1.50, 7.50, 0.075, cacheWrite);
@@ -276,6 +356,7 @@ public static class TokenPricing
 
     public const long GeminiContextWindowTokens = 1_000_000;
     public const long ClaudeContextWindowTokens = 200_000;
+    public const long ClaudeLongContextWindowTokens = 1_000_000;
     public const long OpenAiContextWindowTokens = 400_000;
     public const long OpenAiLongContextWindowTokens = 1_050_000;
 
@@ -285,8 +366,17 @@ public static class TokenPricing
         string providerNorm = NormalizeForMatch(providerName);
 
         if (HasAnyToken(modelNorm, providerNorm, " claude ")
-            || HasAnyToken(modelNorm, providerNorm, " anthropic "))
+            || HasAnyToken(modelNorm, providerNorm, " anthropic ")
+            || HasToken(modelNorm, " fable ")
+            || HasToken(modelNorm, " mythos "))
+        {
+            if (HasToken(modelNorm, " fable ") || HasToken(modelNorm, " mythos "))
+                return ClaudeLongContextWindowTokens;
+            if (TryExtractModelVersion(modelNorm, out int major, out int minor)
+                && (major >= 5 || (major == 4 && minor >= 6)))
+                return ClaudeLongContextWindowTokens;
             return ClaudeContextWindowTokens;
+        }
 
         if (HasAnyToken(modelNorm, providerNorm, " gpt ")
             || HasAnyToken(modelNorm, providerNorm, " openai ")

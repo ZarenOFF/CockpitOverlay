@@ -13,6 +13,7 @@ const MAX_CANDIDATES_TO_INSPECT: usize = 15;
 
 pub const GEMINI_CONTEXT_WINDOW_TOKENS: i64 = 1_000_000;
 pub const CLAUDE_CONTEXT_WINDOW_TOKENS: i64 = 200_000;
+pub const CLAUDE_LONG_CONTEXT_WINDOW_TOKENS: i64 = 1_000_000;
 pub const OPENAI_CONTEXT_WINDOW_TOKENS: i64 = 400_000;
 pub const OPENAI_LONG_CONTEXT_WINDOW_TOKENS: i64 = 1_050_000;
 
@@ -138,13 +139,41 @@ fn has_any_token(normalized_model: &str, normalized_provider: &str, padded_token
     has_token(normalized_model, padded_token) || has_token(normalized_provider, padded_token)
 }
 
+fn parse_short_number(token: &str) -> Option<i32> {
+    if token.is_empty() || token.len() > 2 || !token.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    token.parse::<i32>().ok()
+}
+
+fn try_extract_model_version(normalized: &str) -> Option<(i32, i32)> {
+    let mut parts = normalized.split_whitespace();
+    while let Some(part) = parts.next() {
+        if let Some(major) = parse_short_number(part) {
+            let minor = parts.next().and_then(parse_short_number).unwrap_or(0);
+            return Some((major, minor));
+        }
+    }
+    None
+}
+
 pub fn get_context_window_tokens(model_display_name: &str, provider_name: &str) -> i64 {
     let model_norm = normalize_for_match(model_display_name);
     let provider_norm = normalize_for_match(provider_name);
 
     if has_any_token(&model_norm, &provider_norm, " claude ")
         || has_any_token(&model_norm, &provider_norm, " anthropic ")
+        || has_token(&model_norm, " fable ")
+        || has_token(&model_norm, " mythos ")
     {
+        if has_token(&model_norm, " fable ") || has_token(&model_norm, " mythos ") {
+            return CLAUDE_LONG_CONTEXT_WINDOW_TOKENS;
+        }
+        if let Some((major, minor)) = try_extract_model_version(&model_norm) {
+            if major >= 5 || (major == 4 && minor >= 6) {
+                return CLAUDE_LONG_CONTEXT_WINDOW_TOKENS;
+            }
+        }
         return CLAUDE_CONTEXT_WINDOW_TOKENS;
     }
 
@@ -734,7 +763,11 @@ pub fn resolve_model_display_name(
 pub fn resolve_provider_name(provider_id: i64, slug: &str, display_name: &str) -> String {
     let combined = format!("{slug} {display_name}");
     let probe = combined.to_ascii_lowercase();
-    if probe.contains("claude") || probe.contains("anthropic") {
+    if probe.contains("claude")
+        || probe.contains("anthropic")
+        || probe.contains("fable")
+        || probe.contains("mythos")
+    {
         return "Anthropic Claude".to_string();
     }
     let norm = normalize_for_match(&combined);
@@ -747,7 +780,14 @@ pub fn resolve_provider_name(provider_id: i64, slug: &str, display_name: &str) -
     {
         return "OpenAI".to_string();
     }
-    if provider_id == 24 || probe.contains("gemini") {
+    if provider_id == 24
+        || probe.contains("gemini")
+        || probe.contains("helium")
+        || probe.contains("neon")
+        || probe.contains("hydrogen")
+        || probe.contains("carbon")
+        || probe.contains("argon")
+    {
         return "Google Gemini".to_string();
     }
     "Other".to_string()
@@ -967,7 +1007,19 @@ mod tests {
         assert!((ctx.fill_percent - 15.0).abs() < 0.01);
 
         assert_eq!(get_context_window_tokens("Claude Sonnet 4.5", "Anthropic"), CLAUDE_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Haiku 4.5", "Anthropic"), CLAUDE_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Opus 4.6", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Opus 4.7", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Opus 4.8", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Sonnet 4.6", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Opus 5.6", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Sonnet 5.6", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Haiku 5.5", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Fable 5.2", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Fable 5.2", ""), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Claude Mythos 5.1", "Anthropic"), CLAUDE_LONG_CONTEXT_WINDOW_TOKENS);
         assert_eq!(get_context_window_tokens("Gemini 4 Neon (Medium)", "Google Gemini"), GEMINI_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(get_context_window_tokens("Gemini Helium (High)", "Google Gemini"), GEMINI_CONTEXT_WINDOW_TOKENS);
         assert_eq!(get_context_window_tokens("GPT-6.3 Astra", "OpenAI"), OPENAI_LONG_CONTEXT_WINDOW_TOKENS);
         assert_eq!(get_context_window_tokens("Astra 6.3", ""), OPENAI_LONG_CONTEXT_WINDOW_TOKENS);
         assert_eq!(get_context_window_tokens("GPT-6.2 Sol", "OpenAI"), OPENAI_LONG_CONTEXT_WINDOW_TOKENS);
@@ -981,6 +1033,8 @@ mod tests {
         assert_eq!(get_context_window_tokens("GPT-5", "OpenAI"), OPENAI_CONTEXT_WINDOW_TOKENS);
         assert_eq!(get_context_window_tokens("o4-mini", "OpenAI"), OPENAI_CONTEXT_WINDOW_TOKENS);
         assert_eq!(resolve_provider_name(0, "astra-6.3", "Astra 6.3"), "OpenAI");
+        assert_eq!(resolve_provider_name(0, "claude-fable-5-2", "Fable 5.2"), "Anthropic Claude");
+        assert_eq!(resolve_provider_name(0, "gemini-helium", "Helium (High)"), "Google Gemini");
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -1075,13 +1075,78 @@ internal static class Program
             TokenPricing.GetRate("Gemini 4 Hydrogen (High)", "Google Gemini", TokenPricing.TsJan12_2027Ms).CacheWritePerMillion,
             1.875,
             "Hydrogen cache-write $1.875 from Jan 12, 2027");
+        AssertEqual(
+            TokenPricing.GetRate("Gemini 4 Carbon (Medium)", "Google Gemini", TokenPricing.TsJan12_2027Ms - 1).CacheWritePerMillion,
+            0.0,
+            "Carbon cache-write free before Jan 12, 2027");
+        AssertEqual(
+            TokenPricing.GetRate("Gemini 4 Carbon (Medium)", "Google Gemini", TokenPricing.TsJan12_2027Ms).CacheWritePerMillion,
+            5.00,
+            "Carbon cache-write $5.00 from Jan 12, 2027");
+
+        foreach (var helium in new[] { "Gemini Helium (High)", "Gemini Helium (XHigh)", "gemini-helium", "Gemini 4 Helium (Medium)" })
+        {
+            AssertEqual(
+                TokenPricing.GetRate(helium, "Google Gemini", TokenPricing.TsJan12_2027Ms - 1),
+                new TokenPricing.ModelRate(1.50, 7.50, 0.075, 0.0),
+                $"{helium} rate before Jan 12, 2027");
+            AssertEqual(
+                TokenPricing.GetRate(helium, "Google Gemini", TokenPricing.TsJan12_2027Ms),
+                new TokenPricing.ModelRate(1.50, 7.50, 0.075, 1.875),
+                $"{helium} rate from Jan 12, 2027");
+        }
+
+        AssertEqual(TokenPricing.GetRate("Orchestrator (Neon)", "Google Gemini"), new TokenPricing.ModelRate(3.00, 15.00, 0.15, 0.0), "Orchestrator (Neon)");
+        AssertEqual(TokenPricing.GetRate("gemini-pro-orchestrator-neon", "Google Gemini"), new TokenPricing.ModelRate(3.00, 15.00, 0.15, 0.0), "gemini-pro-orchestrator-neon resolves to Neon");
+        AssertEqual(TokenPricing.GetRate("Orchestrator (Carbon)", "Google Gemini"), new TokenPricing.ModelRate(4.00, 20.00, 0.20, 0.0), "Orchestrator (Carbon)");
+        AssertEqual(TokenPricing.GetRate("pro-orchestrator", "Google Gemini"), new TokenPricing.ModelRate(4.00, 20.00, 0.20, 0.0), "pro-orchestrator resolves to Carbon");
 
         // Model-specific rates across Claude, Gemini 3.x/2.5, and OpenAI
+        var claudeFable52Rate = new TokenPricing.ModelRate(8.00, 40.00, 0.20, 10.00);
+        AssertEqual(TokenPricing.GetRate("Claude Fable 5.2", "Anthropic Claude"), claudeFable52Rate, "Claude Fable 5.2");
+        AssertEqual(TokenPricing.GetRate("claude-fable-5-2", "Anthropic Claude"), claudeFable52Rate, "claude-fable-5-2 slug");
+        AssertEqual(TokenPricing.GetRate("Fable 5.2", null), claudeFable52Rate, "Fable 5.2 with null provider");
+
+        var claudeFable51Rate = new TokenPricing.ModelRate(10.00, 50.00, 0.25, 12.50);
+        AssertEqual(TokenPricing.GetRate("Claude Fable 5.1", "Anthropic Claude"), claudeFable51Rate, "Claude Fable 5.1");
+        AssertEqual(TokenPricing.GetRate("claude-mythos-5-1", "Anthropic Claude"), claudeFable51Rate, "claude-mythos-5-1");
+
+        var claudeFable50Rate = new TokenPricing.ModelRate(10.00, 50.00, 1.00, 12.50);
+        AssertEqual(TokenPricing.GetRate("Claude Fable 5", "Anthropic Claude"), claudeFable50Rate, "Claude Fable 5");
+        AssertEqual(TokenPricing.GetRate("claude-fable-5-0", "Anthropic Claude"), claudeFable50Rate, "claude-fable-5-0");
+        AssertEqual(TokenPricing.GetRate("Claude Mythos 5", "Anthropic Claude"), claudeFable50Rate, "Claude Mythos 5");
+
+        AssertEqual(TokenPricing.GetRate("Claude Opus 5.6", "Anthropic Claude"), new TokenPricing.ModelRate(4.00, 20.00, 0.20, 5.00), "Claude Opus 5.6");
+        AssertEqual(TokenPricing.GetRate("claude-opus-5-6", "Anthropic Claude"), new TokenPricing.ModelRate(4.00, 20.00, 0.20, 5.00), "claude-opus-5-6 slug");
         AssertEqual(TokenPricing.GetRate("Claude Opus 5.5", "Anthropic Claude"), new TokenPricing.ModelRate(4.00, 20.00, 0.20, 5.00), "Claude Opus 5.5");
         AssertEqual(TokenPricing.GetRate("claude-opus-5-5", "Anthropic Claude"), new TokenPricing.ModelRate(4.00, 20.00, 0.20, 5.00), "claude-opus-5-5 slug");
-        AssertEqual(TokenPricing.GetRate("Claude Sonnet 5.5", "Anthropic Claude"), new TokenPricing.ModelRate(2.00, 10.00, 0.10, 2.50), "Claude Sonnet 5.5");
+        AssertEqual(TokenPricing.GetRate("Claude Opus 5", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "Claude Opus 5");
+        AssertEqual(TokenPricing.GetRate("claude-opus-5-0", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "claude-opus-5-0");
+        AssertEqual(TokenPricing.GetRate("claude-opus-5-20260701", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "claude-opus-5 dated slug");
+        AssertEqual(TokenPricing.GetRate("Claude Opus 4.8", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "Claude Opus 4.8");
+        AssertEqual(TokenPricing.GetRate("Claude Opus 4.7", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "Claude Opus 4.7");
         AssertEqual(TokenPricing.GetRate("Claude Opus 4.6", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "Claude Opus 4.6");
+        AssertEqual(TokenPricing.GetRate("Claude Opus 4.5", "Anthropic Claude"), new TokenPricing.ModelRate(5.00, 25.00, 0.50, 6.25), "Claude Opus 4.5");
+        AssertEqual(TokenPricing.GetRate("Claude Opus 4.1", "Anthropic Claude"), new TokenPricing.ModelRate(15.00, 75.00, 1.50, 18.75), "Claude Opus 4.1");
         AssertEqual(TokenPricing.GetRate("Claude Opus 4", "Anthropic Claude"), new TokenPricing.ModelRate(15.00, 75.00, 1.50, 18.75), "Claude Opus 4");
+
+        AssertEqual(TokenPricing.GetRate("Claude Sonnet 5.6", "Anthropic Claude"), new TokenPricing.ModelRate(2.00, 10.00, 0.10, 2.50), "Claude Sonnet 5.6");
+        AssertEqual(TokenPricing.GetRate("claude-sonnet-5-6", "Anthropic Claude"), new TokenPricing.ModelRate(2.00, 10.00, 0.10, 2.50), "claude-sonnet-5-6");
+        AssertEqual(TokenPricing.GetRate("Claude Sonnet 5.5", "Anthropic Claude"), new TokenPricing.ModelRate(2.00, 10.00, 0.10, 2.50), "Claude Sonnet 5.5");
+        AssertEqual(TokenPricing.GetRate("Claude Sonnet 5", "Anthropic Claude"), new TokenPricing.ModelRate(2.00, 10.00, 0.20, 2.50), "Claude Sonnet 5");
+        AssertEqual(TokenPricing.GetRate("claude-sonnet-5-0", "Anthropic Claude"), new TokenPricing.ModelRate(2.00, 10.00, 0.20, 2.50), "claude-sonnet-5-0");
+        AssertEqual(TokenPricing.GetRate("Claude Sonnet 4.6", "Anthropic Claude"), new TokenPricing.ModelRate(3.00, 15.00, 0.30, 3.75), "Claude Sonnet 4.6");
+        AssertEqual(TokenPricing.GetRate("Claude Sonnet 4.5", "Anthropic Claude"), new TokenPricing.ModelRate(3.00, 15.00, 0.30, 3.75), "Claude Sonnet 4.5");
+
+        AssertEqual(TokenPricing.GetRate("Claude Haiku 5.5", "Anthropic Claude"), new TokenPricing.ModelRate(0.10, 0.50, 0.01, 0.125), "Claude Haiku 5.5");
+        AssertEqual(TokenPricing.GetRate("claude-haiku-5-5", "Anthropic Claude"), new TokenPricing.ModelRate(0.10, 0.50, 0.01, 0.125), "claude-haiku-5-5");
+        AssertEqual(TokenPricing.GetRate("Claude Haiku 4.5", "Anthropic Claude"), new TokenPricing.ModelRate(1.00, 5.00, 0.10, 1.25), "Claude Haiku 4.5");
+        AssertEqual(TokenPricing.GetRate("claude-haiku-4-5-20251001", "Anthropic Claude"), new TokenPricing.ModelRate(1.00, 5.00, 0.10, 1.25), "claude-haiku-4-5 dated");
+        AssertEqual(TokenPricing.GetRate("Claude 3.5 Haiku", "Anthropic Claude"), new TokenPricing.ModelRate(0.80, 4.00, 0.08, 1.00), "Claude 3.5 Haiku");
+        AssertEqual(TokenPricing.GetRate("claude-3-5-haiku-20241022", "Anthropic Claude"), new TokenPricing.ModelRate(0.80, 4.00, 0.08, 1.00), "claude-3-5-haiku dated");
+
+        AssertEqual(TokenPricing.GetRate("Claude Fable 5.2", "Pi · Local"), new TokenPricing.ModelRate(0.0, 0.0, 0.0, 0.0), "Local Pi guard overrides Claude Fable 5.2 rate");
+        AssertEqual(TokenPricing.GetRate("Gemini Helium (High)", "Pi · Local"), new TokenPricing.ModelRate(0.0, 0.0, 0.0, 0.0), "Local Pi guard overrides Gemini Helium rate");
         AssertEqual(TokenPricing.GetRate("Gemini 3.1 Pro (High)", "Google Gemini"), new TokenPricing.ModelRate(2.00, 12.00, 0.20, 2.00), "Gemini 3.1 Pro");
         AssertEqual(TokenPricing.GetRate("Gemini 3.1 Flash-Lite", "Google Gemini"), new TokenPricing.ModelRate(0.25, 1.50, 0.025, 0.25), "Gemini 3.1 Flash-Lite");
         AssertEqual(TokenPricing.GetRate("gpt-oss-120b", "OpenAI"), new TokenPricing.ModelRate(0.15, 0.60, 0.075, 0.15), "gpt-oss-120b");
@@ -1681,7 +1746,22 @@ internal static class Program
     private static void TestActiveSessionContextMonitor()
     {
         AssertEqual(TokenPricing.GetContextWindowTokens("Gemini 4 Neon (Medium)", "Google Gemini"), 1_000_000L, "Gemini 1M window");
-        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Sonnet 4.5", "Anthropic Claude"), 200_000L, "Claude 200K window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Gemini Helium (High)", "Google Gemini"), 1_000_000L, "Gemini Helium 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Sonnet 4.5", "Anthropic Claude"), 200_000L, "Claude Sonnet 4.5 200K window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Haiku 4.5", "Anthropic Claude"), 200_000L, "Claude Haiku 4.5 200K window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Opus 4.6", "Anthropic Claude"), 1_000_000L, "Claude Opus 4.6 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Opus 4.7", "Anthropic Claude"), 1_000_000L, "Claude Opus 4.7 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Opus 4.8", "Anthropic Claude"), 1_000_000L, "Claude Opus 4.8 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Sonnet 4.6", "Anthropic Claude"), 1_000_000L, "Claude Sonnet 4.6 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Opus 5.5", "Anthropic Claude"), 1_000_000L, "Claude Opus 5.5 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Opus 5.6", "Anthropic Claude"), 1_000_000L, "Claude Opus 5.6 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Sonnet 5.6", "Anthropic Claude"), 1_000_000L, "Claude Sonnet 5.6 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Haiku 5.5", "Anthropic Claude"), 1_000_000L, "Claude Haiku 5.5 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Fable 5.2", "Anthropic Claude"), 1_000_000L, "Claude Fable 5.2 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Fable 5.2", null), 1_000_000L, "Fable 5.2 1M window");
+        AssertEqual(TokenPricing.GetContextWindowTokens("Claude Mythos 5.1", "Anthropic Claude"), 1_000_000L, "Claude Mythos 5.1 1M window");
+        AssertEqual(TokenUsageScanner.ResolveProviderName(0, "claude-fable-5-2", "Fable 5.2"), "Anthropic Claude", "Fable 5.2 resolves provider Anthropic Claude");
+        AssertEqual(TokenUsageScanner.ResolveProviderName(0, "gemini-helium", "Helium (High)"), "Google Gemini", "Helium resolves provider Google Gemini");
         AssertEqual(TokenPricing.GetContextWindowTokens("GPT-5", "OpenAI"), 400_000L, "OpenAI 400K window");
         AssertEqual(TokenPricing.GetContextWindowTokens("GPT-5.2", "OpenAI"), 400_000L, "GPT-5.2 400K window");
         AssertEqual(TokenPricing.GetContextWindowTokens("GPT-5.3 Codex", "OpenAI"), 400_000L, "GPT-5.3 Codex 400K window");

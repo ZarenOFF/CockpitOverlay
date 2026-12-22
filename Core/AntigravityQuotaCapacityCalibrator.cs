@@ -975,6 +975,8 @@ public static class AntigravityQuotaCapacityCalibrator
         var probe = $"{displayName} {modelKey} {providerName}".ToLowerInvariant();
         return probe.Contains("claude", StringComparison.Ordinal)
             || probe.Contains("anthropic", StringComparison.Ordinal)
+            || probe.Contains("fable", StringComparison.Ordinal)
+            || probe.Contains("mythos", StringComparison.Ordinal)
             || probe.Contains("gpt", StringComparison.Ordinal)
             || probe.Contains("openai", StringComparison.Ordinal);
     }
@@ -987,6 +989,7 @@ public static class AntigravityQuotaCapacityCalibrator
         var probe = $"{displayName} {modelKey}".ToLowerInvariant();
         return probe.Contains("gemini", StringComparison.Ordinal)
             || probe.Contains("orchestrator", StringComparison.Ordinal)
+            || probe.Contains("helium", StringComparison.Ordinal)
             || probe.Contains("hydrogen", StringComparison.Ordinal)
             || probe.Contains("neon", StringComparison.Ordinal)
             || probe.Contains("argon", StringComparison.Ordinal)
