@@ -145,7 +145,7 @@ fn is_batch_script(exe_path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn build_cli_command(exe_path: &Path, args: &[&str]) -> Command {
+pub(crate) fn build_cli_command(exe_path: &Path, args: &[&str]) -> Command {
     let mut cmd = if is_batch_script(exe_path) {
         let mut c = Command::new("cmd.exe");
         c.arg("/C").arg(exe_path);

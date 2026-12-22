@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::net::{SocketAddr, TcpStream};
-use std::os::windows::process::CommandExt;
-use std::process::Command;
+use std::path::Path;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
@@ -27,7 +27,17 @@ const PING_INTERVAL: Duration = Duration::from_secs(30);
 const DATA_CHANGED_DEBOUNCE: Duration = Duration::from_millis(500);
 const RECONNECT_DELAYS_SECS: [u64; 5] = [3, 5, 10, 15, 30];
 const APP_PATH_NOT_FOUND_CODE: &str = "APP_PATH_NOT_FOUND";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const AGY_CLI_TIMEOUT: Duration = Duration::from_secs(15);
+const AGY_CLI_STDOUT_CAP_BYTES: usize = 256 * 1024;
+const AGY_CLI_STDERR_CAP_BYTES: usize = 16 * 1024;
+const AGY_CLI_ERROR_MAX_CHARS: usize = 120;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AgyCliFallbackOutcome {
+    Ready,
+    NotInstalled,
+    Failed(String),
+}
 
 #[derive(Debug, Clone)]
 pub enum MonitorCommand {
@@ -211,9 +221,13 @@ impl MonitorRunner {
         self.emit();
     }
 
-    fn try_agy_cli_fallback(&mut self) -> bool {
-        let Some(account) = try_poll_antigravity_via_agy_cli() else {
-            return false;
+    fn try_agy_cli_fallback(&mut self) -> AgyCliFallbackOutcome {
+        let Some(exe) = cli_providers::resolve_antigravity_binary() else {
+            return AgyCliFallbackOutcome::NotInstalled;
+        };
+        let account = match poll_antigravity_via_agy_cli(&exe, AGY_CLI_TIMEOUT) {
+            Ok(account) => account,
+            Err(reason) => return AgyCliFallbackOutcome::Failed(reason),
         };
         let now = format_rfc3339_utc(now_utc_ms());
         self.current.state = ConnectionState::Connected;
@@ -224,7 +238,7 @@ impl MonitorRunner {
         self.current.other_accounts.clear();
         self.last_error_message = None;
         self.emit();
-        true
+        AgyCliFallbackOutcome::Ready
     }
 
     fn run(&mut self) {
@@ -243,15 +257,25 @@ impl MonitorRunner {
             }
 
             let Some(discovered) = discovery::discover_default(self.override_dir.as_deref()) else {
-                if self.try_agy_cli_fallback() {
-                    fail_count = 0;
-                    self.sleep_with_commands(Duration::from_secs(self.poll_interval_secs));
-                    continue;
+                match self.try_agy_cli_fallback() {
+                    AgyCliFallbackOutcome::Ready => {
+                        fail_count = 0;
+                        self.sleep_with_commands(Duration::from_secs(self.poll_interval_secs));
+                        continue;
+                    }
+                    AgyCliFallbackOutcome::NotInstalled => {
+                        self.publish_state(
+                            ConnectionState::Disconnected,
+                            Some("Cockpit Tools is not running".to_string()),
+                        );
+                    }
+                    AgyCliFallbackOutcome::Failed(reason) => {
+                        self.publish_state(
+                            ConnectionState::Disconnected,
+                            Some(format!("Cockpit Tools offline · agy CLI: {reason}")),
+                        );
+                    }
                 }
-                self.publish_state(
-                    ConnectionState::Disconnected,
-                    Some("Cockpit Tools is not running".to_string()),
-                );
                 self.sleep_with_commands(backoff_delay(fail_count));
                 fail_count += 1;
                 continue;
@@ -291,15 +315,25 @@ impl MonitorRunner {
             let stream = match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
                 Ok(s) => s,
                 Err(e) => {
-                    if self.try_agy_cli_fallback() {
-                        fail_count = 0;
-                        self.sleep_with_commands(Duration::from_secs(self.poll_interval_secs));
-                        continue;
+                    match self.try_agy_cli_fallback() {
+                        AgyCliFallbackOutcome::Ready => {
+                            fail_count = 0;
+                            self.sleep_with_commands(Duration::from_secs(self.poll_interval_secs));
+                            continue;
+                        }
+                        AgyCliFallbackOutcome::NotInstalled => {
+                            self.publish_state(
+                                ConnectionState::Disconnected,
+                                Some(format!("Connection lost: {e}")),
+                            );
+                        }
+                        AgyCliFallbackOutcome::Failed(reason) => {
+                            self.publish_state(
+                                ConnectionState::Disconnected,
+                                Some(format!("Cockpit Tools offline · agy CLI: {reason}")),
+                            );
+                        }
                     }
-                    self.publish_state(
-                        ConnectionState::Disconnected,
-                        Some(format!("Connection lost: {e}")),
-                    );
                     self.sleep_with_commands(backoff_delay(fail_count));
                     fail_count += 1;
                     continue;
@@ -312,10 +346,25 @@ impl MonitorRunner {
             let (mut ws, _) = match client(&url, stream) {
                 Ok(pair) => pair,
                 Err(e) => {
-                    self.publish_state(
-                        ConnectionState::Disconnected,
-                        Some(format!("Connection lost: {e}")),
-                    );
+                    match self.try_agy_cli_fallback() {
+                        AgyCliFallbackOutcome::Ready => {
+                            fail_count = 0;
+                            self.sleep_with_commands(Duration::from_secs(self.poll_interval_secs));
+                            continue;
+                        }
+                        AgyCliFallbackOutcome::NotInstalled => {
+                            self.publish_state(
+                                ConnectionState::Disconnected,
+                                Some(format!("Connection lost: {e}")),
+                            );
+                        }
+                        AgyCliFallbackOutcome::Failed(reason) => {
+                            self.publish_state(
+                                ConnectionState::Disconnected,
+                                Some(format!("Cockpit Tools offline · agy CLI: {reason}")),
+                            );
+                        }
+                    }
                     self.sleep_with_commands(backoff_delay(fail_count));
                     fail_count += 1;
                     continue;
@@ -1092,40 +1141,195 @@ fn empty_account_state(
     }
 }
 
-fn try_poll_antigravity_via_agy_cli() -> Option<AccountQuotaState> {
-    let exe = cli_providers::resolve_antigravity_binary()?;
-    let output = Command::new(&exe)
-        .args(["usage", "--json"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+fn spawn_capped_pipe_reader<R: Read + Send + 'static>(
+    mut pipe: R,
+    cap_bytes: usize,
+) -> JoinHandle<String> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if buf.len() < cap_bytes {
+                        let take = (cap_bytes - buf.len()).min(n);
+                        buf.extend_from_slice(&chunk[..take]);
+                    }
+                }
+            }
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    })
+}
+
+fn truncate_diagnostic(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.chars().count() <= AGY_CLI_ERROR_MAX_CHARS {
+        return trimmed.to_string();
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let truncated: String = trimmed.chars().take(AGY_CLI_ERROR_MAX_CHARS - 1).collect();
+    format!("{}…", truncated.trim_end())
+}
+
+fn first_non_empty_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find(|line| !line.is_empty())
+}
+
+fn extract_json_message(value: &Value) -> Option<String> {
+    for key in ["error", "message", "response"] {
+        if let Some(s) = value.get(key).and_then(Value::as_str).map(str::trim) {
+            if !s.is_empty() {
+                return Some(truncate_diagnostic(s));
+            }
+        }
+    }
+    None
+}
+
+fn extract_cli_error_summary(stdout: &str, stderr: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<Value>(stdout.trim()) {
+        if let Some(msg) = extract_json_message(&value) {
+            return msg;
+        }
+        if let Some(status) = value
+            .get("status")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("SUCCESS"))
+        {
+            return truncate_diagnostic(status);
+        }
+    }
+    if let Some(line) = first_non_empty_line(stderr) {
+        return truncate_diagnostic(line);
+    }
+    if let Some(line) = first_non_empty_line(stdout) {
+        return truncate_diagnostic(line);
+    }
+    "command failed".to_string()
+}
+
+fn run_agy_usage_command(exe: &Path, timeout: Duration) -> Result<(bool, String, String), String> {
+    let mut cmd = cli_providers::build_cli_command(exe, &["usage", "--json"]);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to launch: {e}"))?;
+
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| "stdout pipe unavailable".to_string());
+    let stdout_pipe = match stdout_pipe {
+        Ok(p) => p,
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err);
+        }
+    };
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .ok_or_else(|| "stderr pipe unavailable".to_string());
+    let stderr_pipe = match stderr_pipe {
+        Ok(p) => p,
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err);
+        }
+    };
+
+    let stdout_handle = spawn_capped_pipe_reader(stdout_pipe, AGY_CLI_STDOUT_CAP_BYTES);
+    let stderr_handle = spawn_capped_pipe_reader(stderr_pipe, AGY_CLI_STDERR_CAP_BYTES);
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("timed out".to_string());
+                }
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                thread::sleep(remaining.min(Duration::from_millis(25)));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("wait failed: {e}"));
+            }
+        }
+    };
+
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok((status.success(), stdout, stderr))
+}
+
+fn poll_antigravity_via_agy_cli(exe: &Path, timeout: Duration) -> Result<AccountQuotaState, String> {
+    let (success, stdout, stderr) = run_agy_usage_command(exe, timeout)?;
+    if !success {
+        return Err(extract_cli_error_summary(&stdout, &stderr));
+    }
     parse_agy_usage_json(&stdout, &format_rfc3339_utc(now_utc_ms()))
 }
 
-fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Option<AccountQuotaState> {
-    let value: Value = serde_json::from_str(raw.trim()).ok()?;
-    if value.get("status").and_then(Value::as_str) != Some("SUCCESS") {
-        return None;
+struct ParsedAgyBucket {
+    window: QuotaWindow,
+    is_5h: bool,
+    is_weekly: bool,
+    is_excluded: bool,
+    is_carbon: bool,
+}
+
+fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Result<AccountQuotaState, String> {
+    let value: Value =
+        serde_json::from_str(raw.trim()).map_err(|_| "invalid JSON output".to_string())?;
+    let status = value.get("status").and_then(Value::as_str);
+    if status != Some("SUCCESS") {
+        if let Some(msg) = extract_json_message(&value) {
+            return Err(msg);
+        }
+        return Err(truncate_diagnostic(status.unwrap_or("unexpected status")));
     }
     let groups = value
         .get("command")
         .and_then(|c| c.get("data"))
         .and_then(|d| d.get("groups"))
-        .and_then(Value::as_array)?;
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing quota groups".to_string())?;
 
-    let mut five_hour: Option<QuotaWindow> = None;
-    let mut weekly: Option<QuotaWindow> = None;
-    let mut extra_windows: Vec<QuotaWindow> = Vec::new();
-
+    let mut parsed_buckets: Vec<ParsedAgyBucket> = Vec::new();
     for group in groups {
+        let group_lower = group
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let group_is_3p = group_lower == "3p"
+            || group_lower.starts_with("3p ")
+            || group_lower.starts_with("3p-");
+
         let Some(buckets) = group.get("buckets").and_then(Value::as_array) else {
             continue;
         };
         for bucket in buckets {
+            let Some(fraction) = bucket
+                .get("remaining_fraction")
+                .and_then(Value::as_f64)
+                .filter(|f| f.is_finite())
+            else {
+                continue;
+            };
             let id = bucket
                 .get("id")
                 .and_then(Value::as_str)
@@ -1136,58 +1340,92 @@ fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Option<AccountQuotaState
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            let fraction = bucket
-                .get("remaining_fraction")
-                .and_then(Value::as_f64)?;
             let percentage = (fraction * 100.0).round().clamp(0.0, 100.0) as i32;
             let reset_at = bucket
                 .get("reset_time")
                 .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
             let label = bucket
                 .get("name")
                 .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .unwrap_or(&id)
                 .to_string();
-            let qw = QuotaWindow {
-                id: id.clone(),
-                label,
-                percentage,
-                reset_at,
-                is_exhausted: percentage <= 0,
-            };
-
             let id_lower = id.to_ascii_lowercase();
-            if window_kind == "five_hour"
+            let is_5h = window_kind == "five_hour"
                 || window_kind == "5h"
                 || id_lower.ends_with("-5h")
-                || id_lower.ends_with(":5h")
-            {
-                if five_hour.is_none() {
-                    five_hour = Some(qw);
-                } else {
-                    extra_windows.push(qw);
-                }
-            } else if window_kind == "weekly"
+                || id_lower.ends_with(":5h");
+            let is_weekly = window_kind == "weekly"
                 || id_lower.ends_with("-weekly")
-                || id_lower.ends_with(":weekly")
-            {
-                if weekly.is_none() {
-                    weekly = Some(qw);
-                } else {
-                    extra_windows.push(qw);
-                }
-            } else {
-                extra_windows.push(qw);
-            }
+                || id_lower.ends_with(":weekly");
+            let is_excluded = quota_extractor::is_excluded(&id) || group_is_3p;
+            let is_carbon = id_lower.contains("carbon");
+
+            parsed_buckets.push(ParsedAgyBucket {
+                window: QuotaWindow {
+                    id,
+                    label,
+                    percentage,
+                    reset_at,
+                    is_exhausted: percentage <= 0,
+                },
+                is_5h,
+                is_weekly,
+                is_excluded,
+                is_carbon,
+            });
+        }
+    }
+
+    let five_hour_idx = parsed_buckets
+        .iter()
+        .position(|b| {
+            b.window.id.eq_ignore_ascii_case("gemini-5h")
+                || b.window.id.eq_ignore_ascii_case("gemini:5h")
+        })
+        .or_else(|| {
+            parsed_buckets
+                .iter()
+                .position(|b| b.is_5h && !b.is_excluded && !b.is_carbon)
+        });
+
+    let weekly_idx = parsed_buckets
+        .iter()
+        .position(|b| {
+            b.window.id.eq_ignore_ascii_case("gemini-weekly")
+                || b.window.id.eq_ignore_ascii_case("gemini:weekly")
+        })
+        .or_else(|| {
+            parsed_buckets
+                .iter()
+                .position(|b| b.is_weekly && !b.is_excluded && !b.is_carbon)
+        });
+
+    let mut five_hour: Option<QuotaWindow> = None;
+    let mut weekly: Option<QuotaWindow> = None;
+    let mut extra_windows: Vec<QuotaWindow> = Vec::new();
+
+    for (idx, mut item) in parsed_buckets.into_iter().enumerate() {
+        if Some(idx) == five_hour_idx {
+            item.window.label = "5h".to_string();
+            five_hour = Some(item.window);
+        } else if Some(idx) == weekly_idx {
+            item.window.label = "Week".to_string();
+            weekly = Some(item.window);
+        } else {
+            extra_windows.push(item.window);
         }
     }
 
     if five_hour.is_none() && weekly.is_none() && extra_windows.is_empty() {
-        return None;
+        return Err("no quota buckets returned".to_string());
     }
 
-    Some(AccountQuotaState {
+    Ok(AccountQuotaState {
         id: "agy-cli".to_string(),
         email: "Antigravity (CLI)".to_string(),
         name: Some("agy usage".to_string()),
@@ -1664,10 +1902,95 @@ mod tests {
             {"name":"3p","buckets":[
                 {"id":"3p-5h","name":"5h","window":"5h","remaining_fraction":0.0}]}]}}}"#;
         let account = parse_agy_usage_json(raw, "2026-12-21T00:00:00Z").expect("parsed");
-        assert_eq!(account.weekly.as_ref().unwrap().percentage, 50);
-        assert_eq!(account.five_hour.as_ref().unwrap().percentage, 100);
+        let wk = account.weekly.as_ref().unwrap();
+        let fh = account.five_hour.as_ref().unwrap();
+        assert_eq!(wk.label, "Week");
+        assert_eq!(wk.percentage, 50);
+        assert_eq!(fh.label, "5h");
+        assert_eq!(fh.percentage, 100);
         assert_eq!(account.extra_windows.len(), 1);
+        assert_eq!(account.extra_windows[0].id, "3p-5h");
         assert!(account.extra_windows[0].is_exhausted);
-        assert!(parse_agy_usage_json(r#"{"status":"ERROR"}"#, "x").is_none());
+        assert!(parse_agy_usage_json(r#"{"status":"ERROR"}"#, "x").is_err());
+    }
+
+    #[test]
+    fn parse_agy_usage_json_prioritizes_gemini_over_3p_and_skips_incomplete_buckets() {
+        let raw = r#"{"status":"SUCCESS","command":{"data":{"groups":[
+            {"name":"3p","buckets":[
+                {"id":"3p-5h","name":"3P 5h","window":"5h","remaining_fraction":0.2},
+                {"id":"3p-weekly","name":"3P Weekly","window":"weekly","remaining_fraction":0.1}]},
+            {"name":"Gemini","buckets":[
+                {"id":"incomplete","name":"Incomplete","window":"5h"},
+                {"id":"gemini-carbon-5h","name":"Carbon 5h","window":"5h","remaining_fraction":0.9},
+                {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.83},
+                {"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.64}]}]}}}"#;
+        let account = parse_agy_usage_json(raw, "2026-12-22T00:00:00Z").expect("parsed");
+        let fh = account.five_hour.as_ref().unwrap();
+        let wk = account.weekly.as_ref().unwrap();
+        assert_eq!(fh.id, "gemini-5h");
+        assert_eq!(fh.label, "5h");
+        assert_eq!(fh.percentage, 83);
+        assert_eq!(wk.id, "gemini-weekly");
+        assert_eq!(wk.label, "Week");
+        assert_eq!(wk.percentage, 64);
+        assert_eq!(account.extra_windows.len(), 3);
+        assert_eq!(account.extra_windows[0].id, "3p-5h");
+        assert_eq!(account.extra_windows[1].id, "3p-weekly");
+        assert_eq!(account.extra_windows[2].id, "gemini-carbon-5h");
+
+        let err = parse_agy_usage_json(r#"{"status":"ERROR","message":"login required"}"#, "x")
+            .unwrap_err();
+        assert!(err.contains("login required"), "unexpected err: {err}");
+    }
+
+    #[test]
+    fn poll_antigravity_via_agy_cli_handles_cmd_wrapper_errors_and_timeout() {
+        let dir = std::env::temp_dir().join(format!(
+            "cockpit_agy_cli_test_{}",
+            crate::reset_time::now_utc_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let ok_cmd = dir.join("ok.cmd");
+        std::fs::write(
+            &ok_cmd,
+            "@echo off\r\necho {\"status\":\"SUCCESS\",\"command\":{\"data\":{\"groups\":[{\"name\":\"Gemini\",\"buckets\":[{\"id\":\"gemini-5h\",\"name\":\"5h\",\"window\":\"5h\",\"remaining_fraction\":0.75},{\"id\":\"gemini-weekly\",\"name\":\"Weekly\",\"window\":\"weekly\",\"remaining_fraction\":0.40}]}]}}}\r\n",
+        )
+        .unwrap();
+        let account = poll_antigravity_via_agy_cli(&ok_cmd, Duration::from_secs(5))
+            .expect("ok.cmd should succeed");
+        assert_eq!(account.five_hour.as_ref().unwrap().percentage, 75);
+        assert_eq!(account.weekly.as_ref().unwrap().percentage, 40);
+
+        let fail_cmd = dir.join("fail.cmd");
+        std::fs::write(
+            &fail_cmd,
+            "@echo off\r\necho Not authenticated 1>&2\r\nexit /b 1\r\n",
+        )
+        .unwrap();
+        let fail_err = poll_antigravity_via_agy_cli(&fail_cmd, Duration::from_secs(5))
+            .unwrap_err();
+        assert!(
+            fail_err.contains("Not authenticated"),
+            "unexpected fail_err: {fail_err}"
+        );
+
+        let slow_cmd = dir.join("slow.cmd");
+        std::fs::write(&slow_cmd, "@echo off\r\n@ping -n 6 127.0.0.1 >nul\r\n").unwrap();
+        let start = Instant::now();
+        let slow_err = poll_antigravity_via_agy_cli(&slow_cmd, Duration::from_millis(200))
+            .unwrap_err();
+        let elapsed = start.elapsed();
+        assert!(
+            slow_err.contains("timed out"),
+            "unexpected slow_err: {slow_err}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "timeout took too long: {elapsed:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
