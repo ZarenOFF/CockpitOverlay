@@ -69,7 +69,7 @@ public sealed record QuotaCapacitySnapshot(
 /// Strictly read-only Antigravity quota capacity calibrator.
 /// Correlates quota percentage drops in Cockpit Tools' platform-quota-history-v1.sqlite
 /// with local Antigravity token spend (with optional account_usage_attribution.json mapping)
-/// to estimate total pool capacity and remaining tokens per model (Hydrogen / Neon / Carbon).
+/// to estimate total pool capacity and remaining tokens per model (Helium / Neon / Carbon).
 /// </summary>
 public static class AntigravityQuotaCapacityCalibrator
 {
@@ -92,7 +92,7 @@ public static class AntigravityQuotaCapacityCalibrator
 
     private static readonly (string ModelId, string DisplayName)[] ReferenceModels =
     [
-        ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+        ("gemini-helium", "Gemini Helium"),
         ("gemini-4-neon", "Gemini 4 Neon"),
         ("gemini-4-carbon", "Gemini 4 Carbon"),
     ];

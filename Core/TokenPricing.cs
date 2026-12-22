@@ -22,6 +22,9 @@ public static class TokenPricing
         double CacheReadPerMillion,
         double CacheWritePerMillion);
 
+    /// <summary>Prompt length threshold where Claude Haiku 5.5 switches to its higher tier.</summary>
+    public const long ClaudeHaiku55LongPromptThresholdTokens = 100_000;
+
     // Claude reference API rates (5-min TTL cache write = 1.25x base input)
     private static readonly ModelRate ClaudeFable52Rate = new(8.00, 40.00, 0.20, 10.00);
     private static readonly ModelRate ClaudeFable51Rate = new(10.00, 50.00, 0.25, 12.50);
@@ -33,6 +36,7 @@ public static class TokenPricing
     private static readonly ModelRate ClaudeSonnet50Rate = new(2.00, 10.00, 0.20, 2.50);
     private static readonly ModelRate ClaudeSonnetRate = new(3.00, 15.00, 0.30, 3.75);
     private static readonly ModelRate ClaudeHaiku55Rate = new(0.10, 0.50, 0.01, 0.125);
+    private static readonly ModelRate ClaudeHaiku55LongPromptRate = new(0.50, 2.50, 0.05, 0.625);
     private static readonly ModelRate ClaudeHaiku45Rate = new(1.00, 5.00, 0.10, 1.25);
     private static readonly ModelRate ClaudeHaiku35Rate = new(0.80, 4.00, 0.08, 1.00);
 
@@ -168,9 +172,9 @@ public static class TokenPricing
     }
 
     /// <summary>
-    /// Resolves official API pricing rates (USD per 1M tokens), applying timestamp-based transitions when known.
+    /// Resolves official API pricing rates (USD per 1M tokens), applying timestamp-based transitions and prompt-length tiers when known.
     /// </summary>
-    public static ModelRate GetRate(string? modelDisplayName, string? providerName = null, long? timestampMs = null)
+    public static ModelRate GetRate(string? modelDisplayName, string? providerName = null, long? timestampMs = null, long? promptTokens = null)
     {
         long? effectiveTs = timestampMs is > 0 ? timestampMs : null;
         string modelNorm = NormalizeForMatch(modelDisplayName);
@@ -224,7 +228,9 @@ public static class TokenPricing
             if (HasToken(modelNorm, " haiku "))
             {
                 if (hasVer && major >= 5)
-                    return ClaudeHaiku55Rate;
+                    return promptTokens is > ClaudeHaiku55LongPromptThresholdTokens
+                        ? ClaudeHaiku55LongPromptRate
+                        : ClaudeHaiku55Rate;
                 if (hasVer && major < 4)
                     return ClaudeHaiku35Rate;
                 return ClaudeHaiku45Rate;
@@ -433,9 +439,12 @@ public static class TokenPricing
         long outputTokens,
         long cacheReadTokens,
         long cacheWriteTokens = 0,
-        long? timestampMs = null)
+        long? timestampMs = null,
+        int callCount = 1)
     {
-        var rate = GetRate(modelDisplayName, providerName, timestampMs);
+        long totalPrompt = inputTokens + cacheReadTokens + cacheWriteTokens;
+        long? avgPromptTokens = totalPrompt > 0 ? totalPrompt / Math.Max(1, callCount) : null;
+        var rate = GetRate(modelDisplayName, providerName, timestampMs, avgPromptTokens);
         return ComputeCostUsd(rate, inputTokens, thinkingTokens, outputTokens, cacheReadTokens, cacheWriteTokens);
     }
 
@@ -443,12 +452,13 @@ public static class TokenPricing
         string? modelDisplayName,
         string? providerName,
         long cacheReadTokens,
-        long? timestampMs = null)
+        long? timestampMs = null,
+        long? promptTokens = null)
     {
         if (cacheReadTokens <= 0)
             return 0.0;
 
-        var rate = GetRate(modelDisplayName, providerName, timestampMs);
+        var rate = GetRate(modelDisplayName, providerName, timestampMs, promptTokens);
         return ComputeCacheSavingsUsd(rate, cacheReadTokens);
     }
 
@@ -460,9 +470,12 @@ public static class TokenPricing
         long outputTokens,
         long cacheReadTokens,
         long cacheWriteTokens = 0,
-        long? timestampMs = null)
+        long? timestampMs = null,
+        int callCount = 1)
     {
-        var rate = GetRate(modelDisplayName, providerName, timestampMs);
+        long totalPrompt = inputTokens + cacheReadTokens + cacheWriteTokens;
+        long? avgPromptTokens = totalPrompt > 0 ? totalPrompt / Math.Max(1, callCount) : null;
+        var rate = GetRate(modelDisplayName, providerName, timestampMs, avgPromptTokens);
         double cost = ComputeCostUsd(rate, inputTokens, thinkingTokens, outputTokens, cacheReadTokens, cacheWriteTokens);
         double savings = ComputeCacheSavingsUsd(rate, cacheReadTokens);
         return (cost, savings);

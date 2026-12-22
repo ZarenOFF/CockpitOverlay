@@ -314,7 +314,7 @@ public partial class TokenUsageWindow : Window
     internal bool HasQuotaCapacityCardWideTooltip => QuotaCapacityCardBorder.ToolTip is not null;
     internal bool HasQuotaCapacityBadgeTooltip => QuotaCapConfidenceBadge.ToolTip is not null;
     internal string QuotaCapacitySummaryHeadline => QuotaCapSummaryText.Text;
-    internal string QuotaCapacityHydrogenText => QuotaCapHydrogenMainText.Text;
+    internal string QuotaCapacityHeliumText => QuotaCapHeliumMainText.Text;
     internal bool QuotaCapacitySelectedScopeIsPool => quotaCapShowPool;
     internal long? QuotaCalibrationSinceMs => quotaCalibrationSinceMs;
     internal bool IsQuotaCapClearResetVisible => QuotaCapClearResetBtn.Visibility == Visibility.Visible;
@@ -6048,13 +6048,13 @@ public partial class TokenUsageWindow : Window
                 QuotaCapModelsGrid.Visibility = Visibility.Visible;
 
                 BindQuotaModelTile(
-                    FindQuotaModel(cap, "hydrogen") ?? cap.Models[0],
+                    FindQuotaModel(cap, "helium") ?? FindQuotaModel(cap, "hydrogen") ?? cap.Models[0],
                     cap,
                     usePool,
-                    QuotaCapHydrogenFullText,
-                    QuotaCapHydrogenMainText,
-                    QuotaCapHydrogenMainMetaText,
-                    QuotaCapHydrogenSubText);
+                    QuotaCapHeliumFullText,
+                    QuotaCapHeliumMainText,
+                    QuotaCapHeliumMainMetaText,
+                    QuotaCapHeliumSubText);
 
                 BindQuotaModelTile(
                     FindQuotaModel(cap, "neon") ?? cap.Models[1],

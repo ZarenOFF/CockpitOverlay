@@ -1286,7 +1286,6 @@ struct ParsedAgyBucket {
     window: QuotaWindow,
     is_5h: bool,
     is_weekly: bool,
-    is_excluded: bool,
     is_carbon: bool,
 }
 
@@ -1363,6 +1362,9 @@ fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Result<AccountQuotaState
                 || id_lower.ends_with("-weekly")
                 || id_lower.ends_with(":weekly");
             let is_excluded = quota_extractor::is_excluded(&id) || group_is_3p;
+            if is_excluded {
+                continue;
+            }
             let is_carbon = id_lower.contains("carbon");
 
             parsed_buckets.push(ParsedAgyBucket {
@@ -1375,7 +1377,6 @@ fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Result<AccountQuotaState
                 },
                 is_5h,
                 is_weekly,
-                is_excluded,
                 is_carbon,
             });
         }
@@ -1390,7 +1391,7 @@ fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Result<AccountQuotaState
         .or_else(|| {
             parsed_buckets
                 .iter()
-                .position(|b| b.is_5h && !b.is_excluded && !b.is_carbon)
+                .position(|b| b.is_5h && !b.is_carbon)
         });
 
     let weekly_idx = parsed_buckets
@@ -1402,7 +1403,7 @@ fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Result<AccountQuotaState
         .or_else(|| {
             parsed_buckets
                 .iter()
-                .position(|b| b.is_weekly && !b.is_excluded && !b.is_carbon)
+                .position(|b| b.is_weekly && !b.is_carbon)
         });
 
     let mut five_hour: Option<QuotaWindow> = None;
@@ -1417,6 +1418,13 @@ fn parse_agy_usage_json(raw: &str, updated_at: &str) -> Result<AccountQuotaState
             item.window.label = "Week".to_string();
             weekly = Some(item.window);
         } else {
+            if item.is_carbon {
+                if item.is_5h {
+                    item.window.label = "Carbon (5h)".to_string();
+                } else if item.is_weekly {
+                    item.window.label = "Carbon (Week)".to_string();
+                }
+            }
             extra_windows.push(item.window);
         }
     }
@@ -1908,10 +1916,17 @@ mod tests {
         assert_eq!(wk.percentage, 50);
         assert_eq!(fh.label, "5h");
         assert_eq!(fh.percentage, 100);
-        assert_eq!(account.extra_windows.len(), 1);
-        assert_eq!(account.extra_windows[0].id, "3p-5h");
-        assert!(account.extra_windows[0].is_exhausted);
+        assert!(account.extra_windows.is_empty());
         assert!(parse_agy_usage_json(r#"{"status":"ERROR"}"#, "x").is_err());
+
+        let with_carbon = r#"{"status":"SUCCESS","command":{"data":{"groups":[
+            {"name":"Gemini","buckets":[
+                {"id":"gemini-5h","name":"5h","window":"5h","remaining_fraction":0.8},
+                {"id":"gemini-carbon-5h","name":"Carbon","window":"5h","remaining_fraction":0.0}]}]}}}"#;
+        let acc_c = parse_agy_usage_json(with_carbon, "2026-12-21T00:00:00Z").expect("parsed");
+        assert_eq!(acc_c.extra_windows.len(), 1);
+        assert_eq!(acc_c.extra_windows[0].label, "Carbon (5h)");
+        assert!(acc_c.extra_windows[0].is_exhausted);
     }
 
     #[test]
@@ -1934,10 +1949,9 @@ mod tests {
         assert_eq!(wk.id, "gemini-weekly");
         assert_eq!(wk.label, "Week");
         assert_eq!(wk.percentage, 64);
-        assert_eq!(account.extra_windows.len(), 3);
-        assert_eq!(account.extra_windows[0].id, "3p-5h");
-        assert_eq!(account.extra_windows[1].id, "3p-weekly");
-        assert_eq!(account.extra_windows[2].id, "gemini-carbon-5h");
+        assert_eq!(account.extra_windows.len(), 1);
+        assert_eq!(account.extra_windows[0].id, "gemini-carbon-5h");
+        assert_eq!(account.extra_windows[0].label, "Carbon (5h)");
 
         let err = parse_agy_usage_json(r#"{"status":"ERROR","message":"login required"}"#, "x")
             .unwrap_err();

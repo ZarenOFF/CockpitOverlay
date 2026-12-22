@@ -1697,7 +1697,7 @@
                         </Grid>
 
                         <UniformGrid x:Name="QuotaCapModelsGrid" Columns="3">
-                            <!-- Hydrogen -->
+                            <!-- Helium -->
                             <Border Background="#0AFFFFFF"
                                     BorderBrush="#14FFFFFF"
                                     BorderThickness="1"
@@ -1712,9 +1712,9 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Ellipse Width="6.5" Height="6.5" Fill="#FF38BDF8" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                            <TextBlock Text="Hydrogen" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Text="Helium" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
                                         </StackPanel>
-                                        <TextBlock x:Name="QuotaCapHydrogenFullText"
+                                        <TextBlock x:Name="QuotaCapHeliumFullText"
                                                    Grid.Column="1"
                                                    Text="100% Week ≈ —"
                                                    FontSize="11"
@@ -1727,7 +1727,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="QuotaCapHydrogenMainText"
+                                        <TextBlock x:Name="QuotaCapHeliumMainText"
                                                    Grid.Column="0"
                                                    Text="≈ —"
                                                    FontSize="17.5"
@@ -1735,7 +1735,7 @@
                                                    Foreground="{StaticResource TextBrush}"
                                                    Typography.NumeralAlignment="Tabular"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock x:Name="QuotaCapHydrogenMainMetaText"
+                                        <TextBlock x:Name="QuotaCapHeliumMainMetaText"
                                                    Grid.Column="1"
                                                    Text="—"
                                                    FontSize="11"
@@ -1743,7 +1743,7 @@
                                                    Typography.NumeralAlignment="Tabular"
                                                    VerticalAlignment="Center" />
                                     </Grid>
-                                    <TextBlock x:Name="QuotaCapHydrogenSubText"
+                                    <TextBlock x:Name="QuotaCapHeliumSubText"
                                                Text="5h ≈ —"
                                                FontSize="11"
                                                Foreground="{StaticResource DimBrush}"

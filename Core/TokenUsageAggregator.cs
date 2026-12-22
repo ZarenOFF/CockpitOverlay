@@ -529,7 +529,8 @@ public static class TokenUsageAggregator
                         b.OutputTokens,
                         b.CacheReadTokens,
                         b.CacheWriteTokens,
-                        timestampMs: effectiveTs > 0 ? effectiveTs : null);
+                        timestampMs: effectiveTs > 0 ? effectiveTs : null,
+                        callCount: b.CallCount);
 
                 // Always feed 365-day heatmap (independent of PeriodDays / SpecificDayLocal)
                 if (effectiveTs >= heatmapCutoffMs)

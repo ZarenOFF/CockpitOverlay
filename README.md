@@ -19,12 +19,12 @@
 
 - **Taskbar widget** — displays 1 to 3 provider quota sections (`Antigravity`, `Codex`, `Claude`) in `Classic` or `Bars` style with an active session context bar, multi-monitor support, and automatic Windows light/dark theme & DPI adaptation.
 - **Hover quota popup** — shows the active account, current session context fill, and a collapsible account switcher with two-step confirmation without stealing focus.
-- **Token usage dashboard** — local read-only analytics across `Antigravity` (IDE / CLI / T3 Code, with `message_id` deduplication across forked conversations), `Codex`, `Claude Code`, and conditionally **Pi** (shown automatically when `~/.pi/agent` or `pi` is installed on the machine) with KPIs, cache-hit rate, generation speed, date-aware official API cost estimates, activity heatmap, session/model/workspace tables, and a **Quota capacity** calibration card on the `Antigravity` tab (`Hydrogen / Neon / Carbon`, `Active | Pool`, and manual calibration reset).
+- **Token usage dashboard** — local read-only analytics across `Antigravity` (IDE / CLI / T3 Code, with `message_id` deduplication across forked conversations), `Codex`, `Claude Code`, and conditionally **Pi** (shown automatically when `~/.pi/agent` or `pi` is installed on the machine) with KPIs, cache-hit rate, generation speed, date-aware official API cost estimates, activity heatmap, session/model/workspace tables, and a **Quota capacity** calibration card on the `Antigravity` tab (`Helium / Neon / Carbon`, `Active | Pool`, and manual calibration reset).
 - **Auto-updates** — checks GitHub Releases every 2 hours in the background, verifies `SHA-256` against `SHA256SUMS.txt`, and atomically swaps the single-file `.exe` without touching your config (live status & check/install in the right-click Quick Menu; `Auto`, `Notify`, or `Manual` mode in **Settings → App**).
 
 ## Quick Start
 
-**Requirements:** Windows 10/11 (x64) and [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0). **Cockpit Tools** is required for Antigravity quotas; **Codex** and **Claude** quotas are auto-detected when their CLIs are installed.
+**Requirements:** Windows 10/11 (x64) and [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0). For Antigravity quotas, **Cockpit Tools** enables multi-account switching and quota capacity calibration; when it is not running, CockpitOverlay automatically falls back to **`agy` CLI** (`agy usage --json`) if installed. **Codex** and **Claude** quotas are auto-detected when their CLIs are installed.
 
 1. Download `CockpitOverlay.exe` from the [latest release](https://github.com/ZarenOFF/CockpitOverlay/releases/latest).
 2. Place it in a persistent folder (e.g. `C:\Tools\CockpitOverlay\`) and launch it — `cockpit-overlay.json` will be created alongside the executable.

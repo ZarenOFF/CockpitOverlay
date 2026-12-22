@@ -1140,6 +1140,18 @@ internal static class Program
 
         AssertEqual(TokenPricing.GetRate("Claude Haiku 5.5", "Anthropic Claude"), new TokenPricing.ModelRate(0.10, 0.50, 0.01, 0.125), "Claude Haiku 5.5");
         AssertEqual(TokenPricing.GetRate("claude-haiku-5-5", "Anthropic Claude"), new TokenPricing.ModelRate(0.10, 0.50, 0.01, 0.125), "claude-haiku-5-5");
+        AssertEqual(TokenPricing.GetRate("Claude Haiku 5.5", "Anthropic Claude", promptTokens: 100_000), new TokenPricing.ModelRate(0.10, 0.50, 0.01, 0.125), "Claude Haiku 5.5 <=100K prompt");
+        AssertEqual(TokenPricing.GetRate("Claude Haiku 5.5", "Anthropic Claude", promptTokens: 100_001), new TokenPricing.ModelRate(0.50, 2.50, 0.05, 0.625), "Claude Haiku 5.5 >100K prompt");
+        var (haikuLongCost, haikuLongSav) = TokenPricing.EstimateCostAndSavingsUsd(
+            "Claude Haiku 5.5", "Anthropic Claude",
+            inputTokens: 50_000, thinkingTokens: 0, outputTokens: 10_000, cacheReadTokens: 100_000, callCount: 1);
+        Assert(Math.Abs(haikuLongCost - 0.055) < 1e-9, $"Haiku 5.5 150K/1 call expected $0.055, got {haikuLongCost}");
+        Assert(Math.Abs(haikuLongSav - 0.045) < 1e-9, $"Haiku 5.5 150K/1 call savings expected $0.045, got {haikuLongSav}");
+        var (haikuShortCost, haikuShortSav) = TokenPricing.EstimateCostAndSavingsUsd(
+            "Claude Haiku 5.5", "Anthropic Claude",
+            inputTokens: 50_000, thinkingTokens: 0, outputTokens: 10_000, cacheReadTokens: 100_000, callCount: 2);
+        Assert(Math.Abs(haikuShortCost - 0.011) < 1e-9, $"Haiku 5.5 150K/2 calls (avg 75K) expected $0.011, got {haikuShortCost}");
+        Assert(Math.Abs(haikuShortSav - 0.009) < 1e-9, $"Haiku 5.5 150K/2 calls savings expected $0.009, got {haikuShortSav}");
         AssertEqual(TokenPricing.GetRate("Claude Haiku 4.5", "Anthropic Claude"), new TokenPricing.ModelRate(1.00, 5.00, 0.10, 1.25), "Claude Haiku 4.5");
         AssertEqual(TokenPricing.GetRate("claude-haiku-4-5-20251001", "Anthropic Claude"), new TokenPricing.ModelRate(1.00, 5.00, 0.10, 1.25), "claude-haiku-4-5 dated");
         AssertEqual(TokenPricing.GetRate("Claude 3.5 Haiku", "Anthropic Claude"), new TokenPricing.ModelRate(0.80, 4.00, 0.08, 1.00), "Claude 3.5 Haiku");
@@ -4657,10 +4669,10 @@ internal static class Program
         Assert(Math.Abs((multiProCap.EstimatedWeeklyPoolUsd ?? 0) - 55.50) < 0.02, $"100% Week expected $55.50, got {multiProCap.EstimatedWeeklyPoolUsd}");
         Assert(Math.Abs(multiProCap.PoolWeeklyRemainingFactor - 2.00) < 0.001, $"Pool factor = 0.4 + 0.6 + 1.0 = 2.00, got {multiProCap.PoolWeeklyRemainingFactor}");
 
-        var hydro = multiProCap.Models.First(m => m.ModelId == "gemini-4-hydrogen");
-        Assert(Math.Abs((hydro.WeeklyTokens ?? 0) - 200_000_000.0) < 100_000.0, $"Full Week Hydrogen ~200M, got {hydro.WeeklyTokens}");
-        Assert(Math.Abs((hydro.ActiveRemainingWeeklyTokens ?? 0) - 80_000_000.0) < 100_000.0, $"Active 40% Hydrogen ~80M, got {hydro.ActiveRemainingWeeklyTokens}");
-        Assert(Math.Abs((hydro.PoolRemainingWeeklyTokens ?? 0) - 400_000_000.0) < 100_000.0, $"Pool 200% Hydrogen ~400M, got {hydro.PoolRemainingWeeklyTokens}");
+        var helium = multiProCap.Models.First(m => m.ModelId == "gemini-helium");
+        Assert(Math.Abs((helium.WeeklyTokens ?? 0) - 200_000_000.0) < 100_000.0, $"Full Week Helium ~200M, got {helium.WeeklyTokens}");
+        Assert(Math.Abs((helium.ActiveRemainingWeeklyTokens ?? 0) - 80_000_000.0) < 100_000.0, $"Active 40% Helium ~80M, got {helium.ActiveRemainingWeeklyTokens}");
+        Assert(Math.Abs((helium.PoolRemainingWeeklyTokens ?? 0) - 400_000_000.0) < 100_000.0, $"Pool 200% Helium ~400M, got {helium.PoolRemainingWeeklyTokens}");
 
         // 4. Mixed tiers (Pro + Free): unattributed -> contaminated; attributed (with \\?\ prefix) -> isolated & accurate
         var mixedAccounts = new List<AntigravityQuotaCapacityCalibrator.CalibrationAccountMeta>(proAccounts)
@@ -5078,7 +5090,7 @@ internal static class Program
                     CycleEndMs: nowMs,
                     Models: new[]
                     {
-                        new QuotaModelCapacityEstimate("gemini-4-hydrogen", "Gemini 4 Hydrogen", 0.2775, 200_000_000, 50_000_000, 80_000_000, 25_000_000, 400_000_000, 110_000_000),
+                        new QuotaModelCapacityEstimate("gemini-helium", "Gemini Helium", 0.2775, 200_000_000, 50_000_000, 80_000_000, 25_000_000, 400_000_000, 110_000_000),
                         new QuotaModelCapacityEstimate("gemini-4-neon", "Gemini 4 Neon", 0.555, 100_000_000, 25_000_000, 40_000_000, 12_500_000, 200_000_000, 55_000_000),
                         new QuotaModelCapacityEstimate("gemini-4-carbon", "Gemini 4 Carbon", 0.74, 75_000_000, 18_750_000, 30_000_000, 9_375_000, 150_000_000, 41_250_000),
                     },
@@ -5147,14 +5159,14 @@ internal static class Program
                 AssertEqual(win.HasQuotaCapacityCardWideTooltip, false, "Quota capacity tooltip must not cover entire card");
                 AssertEqual(win.HasQuotaCapacityBadgeTooltip, true, "Quota capacity tooltip attached to confidence badge");
                 AssertEqual(win.QuotaCapacitySelectedScopeIsPool, false, "Defaults to Active account scope");
-                AssertEqual(win.QuotaCapacityHydrogenText, "≈ 80.00M", "Active Hydrogen remaining text");
+                AssertEqual(win.QuotaCapacityHeliumText, "≈ 80.00M", "Active Helium remaining text");
                 Assert(win.QuotaCapacitySummaryHeadline.Contains("$55.50", StringComparison.Ordinal), "Summary displays 100% Week USD");
                 AssertEqual(win.IsQuotaCapClearResetVisible, false, "Clear-reset button hidden initially");
 
                 win.SetQuotaCapacityScopePool(true);
                 win.UpdateLayout();
                 AssertEqual(win.QuotaCapacitySelectedScopeIsPool, true, "Switched to Pool scope");
-                AssertEqual(win.QuotaCapacityHydrogenText, "≈ 400.00M", "Pool Hydrogen remaining text");
+                AssertEqual(win.QuotaCapacityHeliumText, "≈ 400.00M", "Pool Helium remaining text");
 
                 // Click Reset -> sets QuotaCalibrationSinceMs, triggers recalculation & persists preference
                 int callsBeforeReset = Volatile.Read(ref loadCalls);
